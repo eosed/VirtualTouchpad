@@ -52,7 +52,7 @@ class PadView extends View {
         /** 落指（用于取消闲置收起，并让摇杆恢复亮度）。 */
         void onTouchDown();
 
-        /** 连续 10 秒没有触摸：应收起到贴边状态。 */
+        /** 闲置超过设定时长：应收起到贴边状态。 */
         void onIdle();
     }
 
@@ -98,9 +98,6 @@ class PadView extends View {
     private float springFromX, springFromY;
     private static final DecelerateInterpolator DECEL = new DecelerateInterpolator();
     private ValueAnimator spring;
-    /** 闲置多久收起贴边，由服务端统一处理。 */
-    private static final long IDLE_MS = 10000;
-
     private final Runnable idleRunnable = () -> {
         if (listener != null) listener.onIdle();
     };
@@ -564,9 +561,11 @@ class PadView extends View {
         if (listener != null) listener.onFlick(axis, sign);
     }
 
+    /** 闲置到「收边等待时长」就收起贴边；关掉自动收边时干脆不排这个计时。 */
     private void resetIdle() {
         handler.removeCallbacks(idleRunnable);
-        handler.postDelayed(idleRunnable, IDLE_MS);
+        if (!PadPrefs.autoCollapse(getContext())) return;
+        handler.postDelayed(idleRunnable, PadPrefs.collapseSeconds(getContext()) * 1000L);
     }
 
     @Override

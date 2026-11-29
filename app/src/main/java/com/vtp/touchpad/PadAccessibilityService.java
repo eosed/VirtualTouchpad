@@ -559,7 +559,7 @@ public class PadAccessibilityService extends AccessibilityService {
     private boolean padDragging;
     private int padDragStartX, padDragStartY;
 
-    /** 闲置 10 秒后收起成贴边小点，点一下恢复。 */
+    /** 闲置超时后收起成贴边小点，点一下恢复。 */
     private boolean collapsed;
     private int padRestoreX = Integer.MIN_VALUE, padRestoreY = Integer.MIN_VALUE;
     /** 收起后屏幕里还留多少（按收起态直径的比例），由设置页的「收起后露出比例」决定。 */
@@ -586,7 +586,7 @@ public class PadAccessibilityService extends AccessibilityService {
         }
 
         @Override public void onIdle() {
-            Logs.w(PadAccessibilityService.this, "svc", "idle 10s");
+            Logs.w(PadAccessibilityService.this, "svc", "idle timeout");
             if (!collapsed) setCollapsed(true);
         }
 
@@ -702,7 +702,7 @@ public class PadAccessibilityService extends AccessibilityService {
 
     /**
      * 设置页拖动「收起后露出比例」时实时预览：立刻把摇杆收到贴边并按当前比例重排，
-     * 用户松手前就能看到实际露出多少，不用等闲置 10 秒。
+     * 用户松手前就能看到实际露出多少，不用等闲置超时。
      */
     static void previewEdgeReveal(Context c) {
         PadAccessibilityService s = instance;
@@ -714,6 +714,12 @@ public class PadAccessibilityService extends AccessibilityService {
             s.collapsedPos((int) s.dp(PadPrefs.sizeDp(s)));
             s.clampPad(false);
         }
+    }
+
+    /** 关掉自动收边时，把已经收起的小点立刻展开回原位。 */
+    static void expandPad(Context c) {
+        PadAccessibilityService s = instance;
+        if (s != null && s.attached) s.setCollapsed(false);
     }
 
     /** 供控制中心磁贴 / 主界面调用：开关变化后立即生效。 */

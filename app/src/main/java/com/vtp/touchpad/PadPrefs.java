@@ -54,6 +54,20 @@ public final class PadPrefs {
         sp(c).edit().putInt("edge_reveal", v).apply();
     }
 
+    /** 闲置多久自动收边，单位秒（3 ~ 60）。 */
+    public static int collapseSeconds(Context c) { return sp(c).getInt("collapse_sec", 10); }
+
+    public static void setCollapseSeconds(Context c, int v) {
+        sp(c).edit().putInt("collapse_sec", v).apply();
+    }
+
+    /** 是否启用闲置自动收边。关掉之后摇杆一直停在原位，只能手动挪。 */
+    public static boolean autoCollapse(Context c) { return sp(c).getBoolean("auto_collapse", true); }
+
+    public static void setAutoCollapse(Context c, boolean v) {
+        sp(c).edit().putBoolean("auto_collapse", v).apply();
+    }
+
     /** 仅在展开（宽屏）状态显示。 */
     public static boolean unfoldedOnly(Context c) { return sp(c).getBoolean("unfolded_only", true); }
 

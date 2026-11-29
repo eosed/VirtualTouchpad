@@ -9,13 +9,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
         <Switch
             android:id="@+id/swMaster"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingBottom="8dp"
+            android:paddingBottom="6dp"
             android:text="虚拟触控板总开关"
             android:textSize="17sp" />
 
@@ -23,8 +23,8 @@
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="15sp"
-            android:paddingBottom="12dp" />
+            android:paddingBottom="12dp"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btnSettings"
@@ -38,48 +38,79 @@
             android:layout_height="wrap_content"
             android:text="打开应用信息（把省电策略设为「无限制」）" />
 
-        <Button
-            android:id="@+id/btnGithub"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="GitHub 项目主页（源码 / 反馈）" />
-
-        <Button
-            android:id="@+id/btnLog"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="查看运行日志（反馈问题用）" />
-
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="16dp"
+            android:paddingTop="22dp"
             android:paddingBottom="4dp"
-            android:text="光标速度" />
+            android:text="外观"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-        <SeekBar
-            android:id="@+id/sbSpeed"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:paddingBottom="4dp"
-            android:text="摇杆大小" />
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="材质风格" />
+
+            <Spinner
+                android:id="@+id/spStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="摇杆大小" />
+
+            <TextView
+                android:id="@+id/tvSize"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <SeekBar
             android:id="@+id/sbSize"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:paddingBottom="4dp"
-            android:text="摇杆不透明度" />
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="不透明度" />
+
+            <TextView
+                android:id="@+id/tvAlpha"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <SeekBar
             android:id="@+id/sbAlpha"
@@ -89,38 +120,114 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="12dp"
+            android:paddingTop="22dp"
             android:paddingBottom="4dp"
-            android:text="收起后露出比例（贴边时屏幕里剩下的部分）" />
+            android:text="操作手感"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="光标速度" />
+
+            <TextView
+                android:id="@+id/tvSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <SeekBar
-            android:id="@+id/sbReveal"
+            android:id="@+id/sbSpeed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <CheckBox
+            android:id="@+id/cbAutoCollapse"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="闲置时自动收边" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="收边等待时长" />
+
+            <TextView
+                android:id="@+id/tvCollapse"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/sbCollapse"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="收起后露出比例" />
+
+            <TextView
+                android:id="@+id/tvReveal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="外观风格：" />
-
-            <Spinner
-                android:id="@+id/spStyle"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content" />
+                android:textSize="14sp" />
         </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/sbReveal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:text="收起后贴边时，屏幕上还留着的那一小截占整个小圆的比例。" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="22dp"
+            android:paddingBottom="4dp"
+            android:text="显示与隐藏"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
         <CheckBox
             android:id="@+id/cbUnfolded"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="仅在展开（大屏）状态显示" />
 
         <Button
@@ -145,15 +252,49 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:text="建议先锁定后台，再打开这个隐藏开关。" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="22dp"
             android:paddingBottom="4dp"
-            android:text="建议先锁定后台，再打开这个隐藏开关。"
-            android:textSize="13sp" />
+            android:text="关于与维护"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="检测更新（查询 GitHub 最新版本）" />
+
+        <Button
+            android:id="@+id/btnLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="查看运行日志（反馈问题用）" />
+
+        <Button
+            android:id="@+id/btnGithub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="GitHub 项目主页（源码 / 反馈）" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="20dp"
-            android:text="使用说明：拇指在摇杆上滑动＝移动光标；轻点（不移动、0.3 秒内松手）＝单击；按住摇杆中心不动约 0.4 秒再松手＝长按；按住外圈满 3 秒（会有一次轻振）后即可拖动摇杆到新位置；闲置 10 秒摇杆自动缩到一半并贴到屏幕边缘、只露出一小截，点一下即恢复原位置。锁屏、输入法、通知栏、全屏视频与游戏时自动隐藏。"
+            android:text="使用说明：拇指在摇杆上滑动＝移动光标；轻点（不移动、0.3 秒内松手）＝单击；按住摇杆中心不动约 0.4 秒再松手＝长按；按住外圈满 3 秒（会有一次轻振）后即可拖动摇杆到新位置；闲置超过设定时长后摇杆自动缩到一半并贴到屏幕边缘、只露出一小截，点一下即恢复原位置。锁屏、输入法、通知栏、全屏视频与游戏时自动隐藏。"
             android:textSize="13sp" />
 
         <TextView

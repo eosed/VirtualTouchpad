@@ -18,18 +18,21 @@ foldables as well (Xiaomi MIX Fold / HyperOS first).
   direction at the cursor — paging through photos, scrolling lists, switching pages, without lifting the thumb
 - **Moving the pad**: hold the outer ring for 3 seconds (one short vibration), then drag — the joystick can
   be placed anywhere
-- **Auto edge-hide**: after 10 s idle the whole pad slides off the screen edge, leaving only a small arc
-  along the edge (the visible amount is adjustable in settings, 25% by default); tap once to restore it
+- **Auto edge-hide**: after an idle period (3–60 s, 10 s by default, and it can be turned off entirely)
+  the whole pad slides off the screen edge, leaving only a small arc along the edge (the visible amount
+  is adjustable in settings, 25% by default); tap once to restore it
 - **Auto hide**: hides on the lock screen, when the IME is shown, when the notification shade / control
   center is pulled down, during full-screen video and games; you can also pick apps in which it never shows
 - **Unfolded only**: hidden while the foldable is folded (short side < 600dp)
 - **Control center tile**: a bundled Quick Settings tile (pull down the control center → “edit” in the top-right → tap “Virtual Touchpad” to add it). Tapping the tile toggles the pad; **long-pressing it opens the app's settings page directly**. Two static shortcuts are also provided
 - **Three appearances**: frosted glass (matched to the original), skeuomorphic inset, joystick cap
+- **Update check**: one tap in settings queries the latest GitHub release and offers a download link. This
+  is the only network request the app makes; nothing is collected or reported
 
 ## Installation
 
 1. Download the APK from [Releases](../../releases) and install it
-   - The current release is **v1.7.2 (signed with the release key)**. If you installed v1.0 or a debug
+   - The current release is **v1.8.0 (signed with the release key)**. If you installed v1.0 or a debug
      build before, **uninstall it first** — a different signature cannot overwrite; v1.1 and later upgrade
      in place
 2. Open the app; it asks for the accessibility permission on first launch. This is required: drawing over

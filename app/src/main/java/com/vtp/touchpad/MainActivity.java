@@ -16,6 +16,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Locale;
+import java.util.function.IntFunction;
+
 public class MainActivity extends Activity {
 
     private TextView tvStatus;
@@ -32,24 +35,45 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
 
-        bindSeek(R.id.sbSpeed, 0, 100, PadPrefs.speedProgress(this),
-                p -> PadPrefs.setSpeedProgress(this, p), null);
+        bindSeek(R.id.sbSpeed, R.id.tvSpeed, 0, 100, PadPrefs.speedProgress(this),
+                p -> PadPrefs.setSpeedProgress(this, p), null,
+                v -> "×" + String.format(Locale.US, "%.2f", 1.0f + v * 0.03f));
 
-        bindSeek(R.id.sbSize, 0, 120, PadPrefs.sizeDp(this) - 100,
+        bindSeek(R.id.sbSize, R.id.tvSize, 100, 220, PadPrefs.sizeDp(this) - 100,
                 p -> PadPrefs.setSizeDp(this, 100 + p),
-                () -> PadAccessibilityService.applyEnabled(this));
+                () -> PadAccessibilityService.applyEnabled(this),
+                v -> v + " dp");
 
-        bindSeek(R.id.sbAlpha, 0, 70, PadPrefs.alphaPercent(this) - 20,
+        bindSeek(R.id.sbAlpha, R.id.tvAlpha, 20, 90, PadPrefs.alphaPercent(this) - 20,
                 p -> PadPrefs.setAlphaPercent(this, 20 + p),
-                () -> PadAccessibilityService.applyEnabled(this));
+                () -> PadAccessibilityService.applyEnabled(this),
+                v -> v + "%");
 
         // 边拖边预览：每变更一档就把摇杆收起来贴边重排，用户直接看到屏幕上只剩多少
-        bindSeek(R.id.sbReveal, 10, 100, PadPrefs.edgeRevealPercent(this) - 10,
+        bindSeek(R.id.sbReveal, R.id.tvReveal, 10, 100, PadPrefs.edgeRevealPercent(this) - 10,
                 p -> {
                     PadPrefs.setEdgeRevealPercent(this, 10 + p);
                     PadAccessibilityService.previewEdgeReveal(this);
                 },
-                null);
+                null,
+                v -> v + "%");
+
+        // 自动收边：开关只管「闲下来要不要收」，时长滑杆在关掉时置灰
+        final SeekBar sbCollapse = findViewById(R.id.sbCollapse);
+        bindSeek(R.id.sbCollapse, R.id.tvCollapse, 3, 60, PadPrefs.collapseSeconds(this) - 3,
+                p -> PadPrefs.setCollapseSeconds(this, 3 + p),
+                () -> PadAccessibilityService.applyEnabled(this),
+                v -> v + " 秒");
+
+        CheckBox cbAuto = findViewById(R.id.cbAutoCollapse);
+        cbAuto.setChecked(PadPrefs.autoCollapse(this));
+        sbCollapse.setEnabled(PadPrefs.autoCollapse(this));
+        cbAuto.setOnCheckedChangeListener((v, checked) -> {
+            PadPrefs.setAutoCollapse(this, checked);
+            sbCollapse.setEnabled(checked);
+            if (!checked) PadAccessibilityService.expandPad(this);
+            PadAccessibilityService.applyEnabled(this);
+        });
 
         swMaster.setChecked(PadPrefs.enabled(this));
         swMaster.setOnCheckedChangeListener((v, checked) -> {
@@ -88,13 +112,9 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.btnAutostart).setOnClickListener(v -> openAppInfoSettings());
 
-        findViewById(R.id.btnGithub).setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_url))));
-            } catch (Exception e) {
-                Toast.makeText(this, R.string.github_url, Toast.LENGTH_LONG).show();
-            }
-        });
+        findViewById(R.id.btnGithub).setOnClickListener(v -> openUrl(getString(R.string.github_url)));
+        findViewById(R.id.btnUpdate).setOnClickListener(v -> checkUpdate());
+        ((TextView) findViewById(R.id.tvVersion)).setText("当前版本 v" + versionName());
         findViewById(R.id.btnLog).setOnClickListener(v -> showLog());
         findViewById(R.id.btnHiddenApps).setOnClickListener(v -> chooseHiddenApps());
 
@@ -255,6 +275,64 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** 查 GitHub 上有没有比当前版本更新的 Release，结果用对话框给结论。 */
+    private void checkUpdate() {
+        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        UpdateChecker.check((rel, error) -> {
+            if (error != null) {
+                new AlertDialog.Builder(this)
+                        .setTitle("检查更新失败")
+                        .setMessage(error + "\n\n也可以到项目主页手动查看。")
+                        .setPositiveButton("打开项目主页",
+                                (d, w) -> openUrl(getString(R.string.github_url)))
+                        .setNegativeButton("关闭", null)
+                        .show();
+                return;
+            }
+            String cur = versionName();
+            if (UpdateChecker.isNewer(rel.tag, cur)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("发现新版本 " + rel.tag)
+                        .setMessage("当前版本 v" + cur + "，最新版本 " + rel.tag + "。\n\n"
+                                + brief(rel.notes))
+                        .setPositiveButton("去下载", (d, w) -> openUrl(rel.url))
+                        .setNegativeButton("稍后", null)
+                        .show();
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("已是最新版本")
+                        .setMessage("当前版本 v" + cur + "，GitHub 上最新的正式版本是 "
+                                + rel.tag + "。")
+                        .setPositiveButton("知道了", null)
+                        .show();
+            }
+        });
+    }
+
+    /** Release 说明可能很长，只留开头一段，完整内容到浏览器里看。 */
+    private static String brief(String notes) {
+        String s = notes == null ? "" : notes.trim();
+        if (s.isEmpty()) return "这个版本没有写更新说明。";
+        return s.length() > 600 ? s.substring(0, 600) + "…" : s;
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 从安装包读，不依赖 BuildConfig：AGP 8 默认不再生成它。 */
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "未知";
+        }
+    }
+
     /** 外观风格下拉框：0 磨砂玻璃 / 1 拟物内凹 / 2 摇杆帽，选完立即重建窗口。 */
     private void bindStyleSpinner() {
         Spinner sp = findViewById(R.id.spStyle);
@@ -344,12 +422,20 @@ public class MainActivity extends Activity {
 
     private interface Commit { void run(); }
 
-    private void bindSeek(int id, int min, int max, int progressZeroBased, Setter setter, Commit commit) {
+    /**
+     * 一根滑杆 + 一个数值标签。滑杆位置是 0 起的偏移，标签显示的是 min + 位置，
+     * 再由 fmt 换成「×2.02 / 140 dp / 70%」这种给人看的样子。
+     */
+    private void bindSeek(int id, int valueId, int min, int max, int progressZeroBased,
+                          Setter setter, Commit commit, IntFunction<String> fmt) {
         SeekBar sb = findViewById(id);
+        TextView tv = findViewById(valueId);
         sb.setMax(max - min);
         sb.setProgress(Math.max(0, Math.min(progressZeroBased, max - min)));
+        tv.setText(fmt.apply(min + sb.getProgress()));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                tv.setText(fmt.apply(min + p));
                 if (fromUser) setter.set(p);
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
