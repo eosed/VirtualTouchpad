@@ -11,6 +11,9 @@
     <!-- 只在「检测更新」里访问 GitHub Releases API，别的地方不发任何网络请求。 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 触控板做导航手势 / 横向甩动时给一条触感反馈，和系统手势的手感对齐。 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
@@ -37,12 +40,35 @@
         </activity>
 
         <activity
+            android:name=".HelpActivity"
+            android:exported="false"
+            android:label="@string/help_title" />
+
+        <activity
             android:name=".ToggleActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity=""
             android:noHistory="true"
             android:excludeFromRecents="true" />
+
+        <!--
+            Shizuku 用户服务：由 Shizuku 以 shell 身份拉起（bindUserService），
+            跑在独立进程里做真实触摸注入，不需要 root。
+        -->
+        <service
+            android:name=".InjectorService"
+            android:exported="false"
+            android:process=":inject" />
+
+        <!-- Shizuku 的授权状态靠这个 provider 回传，不加它 Shizuku.pingBinder() 永远是 false -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <receiver
             android:name=".ToggleReceiver"

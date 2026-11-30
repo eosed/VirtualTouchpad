@@ -40,6 +40,11 @@ public final class PadPrefs {
 
     public static void setSizeDp(Context c, int v) { sp(c).edit().putInt("size", v).apply(); }
 
+    /** 屏幕光标直径，dp（8 ~ 40）。默认 18 ≈ 原来「触控板 140dp 的 15%」。 */
+    public static int cursorDp(Context c) { return sp(c).getInt("cursor_dp", 18); }
+
+    public static void setCursorDp(Context c, int v) { sp(c).edit().putInt("cursor_dp", v).apply(); }
+
     /** 触控区不透明度，20 ~ 90（百分比）。默认 70：再高会挡住底下的内容。 */
     public static int alphaPercent(Context c) { return sp(c).getInt("alpha", 70); }
 
@@ -123,6 +128,50 @@ public final class PadPrefs {
     public static void setHiddenApps(Context c, java.util.Set<String> apps) {
         sp(c).edit().putString("hidden_apps", String.join(",", apps)).apply();
         hiddenCache = null;
+    }
+
+    /** 注入方式：无障碍手势 / Shizuku / root。三种都要显式选，免得没授权的用户被弹框。 */
+    public static final int INJECT_A11Y = 0;
+    public static final int INJECT_SHIZUKU = 1;
+    public static final int INJECT_ROOT = 2;
+
+    /** 老版本只有一个「用 root 直连」勾选，升级上来时映射成 root。 */
+    public static int injectMode(Context c) {
+        int v = sp(c).getInt("inject_mode", -1);
+        if (v >= 0) return v;
+        return sp(c).getBoolean("root_inject", false) ? INJECT_ROOT : INJECT_A11Y;
+    }
+
+    public static void setInjectMode(Context c, int v) {
+        sp(c).edit().putInt("inject_mode", v).apply();
+    }
+
+    /** 光标进到底部导航区后按住上滑：快滑回主页，停住进最近任务。 */
+    public static boolean navGestures(Context c) { return sp(c).getBoolean("nav_gestures", true); }
+
+    public static void setNavGestures(Context c, boolean v) {
+        sp(c).edit().putBoolean("nav_gestures", v).apply();
+    }
+
+    /** 按住拖动走直连注入（需要 Shizuku 或 root）。关掉就退回无障碍的按住。 */
+    public static boolean pressDrag(Context c) { return sp(c).getBoolean("press_drag", true); }
+
+    public static void setPressDrag(Context c, boolean v) {
+        sp(c).edit().putBoolean("press_drag", v).apply();
+    }
+
+    /** 拖动时每秒最多注入多少帧 MOVE（30 ~ 240）。注入进程单次不到 1ms，调高只是更密。 */
+    public static int injectHz(Context c) { return sp(c).getInt("inject_hz", 120); }
+
+    public static void setInjectHz(Context c, int v) {
+        sp(c).edit().putInt("inject_hz", v).apply();
+    }
+
+    /** 这台机器认不认注入的底边导航手势：不认就直接走全局动作，省掉半秒等待。 */
+    public static boolean navInjectOk(Context c) { return sp(c).getBoolean("nav_inject_ok", true); }
+
+    public static void setNavInjectOk(Context c, boolean v) {
+        sp(c).edit().putBoolean("nav_inject_ok", v).apply();
     }
 
     /** 总开关，供控制中心磁贴读写。 */

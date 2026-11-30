@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置页配色：浅灰底 + 纯白卡片 + 单一强调色，跟 Miuix 稿子一致 -->
+    <color name="vtp_bg">#F2F3F5</color>
+    <color name="vtp_card">#FFFFFF</color>
+    <color name="vtp_text">#191919</color>
+    <color name="vtp_sub">#8C8C8C</color>
+    <color name="vtp_divider">#F0F0F0</color>
+    <color name="vtp_accent">#3482FF</color>
+    <color name="vtp_track">#F0F0F2</color>
+    <color name="vtp_warn">#E5484D</color>
+</resources>

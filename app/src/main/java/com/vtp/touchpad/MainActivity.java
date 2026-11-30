@@ -9,123 +9,68 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.widget.CheckBox;
-import android.widget.SeekBar;
-import android.widget.Spinner;
-import android.widget.Switch;
-import android.widget.TextView;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
-import java.util.function.IntFunction;
 
+/**
+ * 设置页。界面全在 {@link SettingsScreen} 里搭，这里只放需要 Activity 才能做的事：
+ * 跳系统页面、弹对话框、导出日志、检查更新。
+ */
 public class MainActivity extends Activity {
 
-    private TextView tvStatus;
-    private Switch swMaster;
+    private static final int REQ_SAVE_LOG = 1001;
+    /** 另存为对话框开着的时候，本页可能被重新 resume；靠这个标记别把触控板提前放回来。 */
+    private boolean savingLog;
+    private SettingsScreen settings;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
-        tvStatus = findViewById(R.id.tvStatus);
-        swMaster = findViewById(R.id.swMaster);
-
-        findViewById(R.id.btnSettings).setOnClickListener(v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-
-
-        bindSeek(R.id.sbSpeed, R.id.tvSpeed, 0, 100, PadPrefs.speedProgress(this),
-                p -> PadPrefs.setSpeedProgress(this, p), null,
-                v -> "×" + String.format(Locale.US, "%.2f", 1.0f + v * 0.03f));
-
-        bindSeek(R.id.sbSize, R.id.tvSize, 100, 220, PadPrefs.sizeDp(this) - 100,
-                p -> PadPrefs.setSizeDp(this, 100 + p),
-                () -> PadAccessibilityService.applyEnabled(this),
-                v -> v + " dp");
-
-        bindSeek(R.id.sbAlpha, R.id.tvAlpha, 20, 90, PadPrefs.alphaPercent(this) - 20,
-                p -> PadPrefs.setAlphaPercent(this, 20 + p),
-                () -> PadAccessibilityService.applyEnabled(this),
-                v -> v + "%");
-
-        // 边拖边预览：每变更一档就把摇杆收起来贴边重排，用户直接看到屏幕上只剩多少
-        bindSeek(R.id.sbReveal, R.id.tvReveal, 10, 100, PadPrefs.edgeRevealPercent(this) - 10,
-                p -> {
-                    PadPrefs.setEdgeRevealPercent(this, 10 + p);
-                    PadAccessibilityService.previewEdgeReveal(this);
-                },
-                null,
-                v -> v + "%");
-
-        // 自动收边：开关只管「闲下来要不要收」，时长滑杆在关掉时置灰
-        final SeekBar sbCollapse = findViewById(R.id.sbCollapse);
-        bindSeek(R.id.sbCollapse, R.id.tvCollapse, 3, 60, PadPrefs.collapseSeconds(this) - 3,
-                p -> PadPrefs.setCollapseSeconds(this, 3 + p),
-                () -> PadAccessibilityService.applyEnabled(this),
-                v -> v + " 秒");
-
-        CheckBox cbAuto = findViewById(R.id.cbAutoCollapse);
-        cbAuto.setChecked(PadPrefs.autoCollapse(this));
-        sbCollapse.setEnabled(PadPrefs.autoCollapse(this));
-        cbAuto.setOnCheckedChangeListener((v, checked) -> {
-            PadPrefs.setAutoCollapse(this, checked);
-            sbCollapse.setEnabled(checked);
-            if (!checked) PadAccessibilityService.expandPad(this);
-            PadAccessibilityService.applyEnabled(this);
-        });
-
-        swMaster.setChecked(PadPrefs.enabled(this));
-        swMaster.setOnCheckedChangeListener((v, checked) -> {
-            PadPrefs.setEnabled(this, checked);
-            PadAccessibilityService.applyEnabled(this);
-            if (checked && !PadAccessibilityService.serviceEnabled(this)) promptEnableAccessibility();
-            refresh();
-        });
-
-        CheckBox cb = findViewById(R.id.cbUnfolded);
-        cb.setChecked(PadPrefs.unfoldedOnly(this));
-        cb.setOnCheckedChangeListener((v, checked) -> {
-            PadPrefs.setUnfoldedOnly(this, checked);
-            PadAccessibilityService.applyEnabled(this);
-            refresh();
-        });
-
-        CheckBox cbF = findViewById(R.id.cbFullscreen);
-        cbF.setChecked(PadPrefs.hideInFullscreen(this));
-        cbF.setOnCheckedChangeListener((v, checked) -> {
-            PadPrefs.setHideInFullscreen(this, checked);
-            PadAccessibilityService.applyEnabled(this);
-        });
-
-        CheckBox cbR = findViewById(R.id.cbRecents);
-        cbR.setChecked(PadPrefs.excludeRecents(this));
-        applyExcludeFromRecents();
-        cbR.setOnCheckedChangeListener((v, checked) -> {
-            PadPrefs.setExcludeRecents(this, checked);
-            applyExcludeFromRecents();
-            if (!checked) {
-                Toast.makeText(this, "已恢复显示在任务列表，建议仍保持后台锁定",
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        findViewById(R.id.btnAutostart).setOnClickListener(v -> openAppInfoSettings());
-
-        findViewById(R.id.btnGithub).setOnClickListener(v -> openUrl(getString(R.string.github_url)));
-        findViewById(R.id.btnUpdate).setOnClickListener(v -> checkUpdate());
-        ((TextView) findViewById(R.id.tvVersion)).setText("当前版本 v" + versionName());
-        findViewById(R.id.btnLog).setOnClickListener(v -> showLog());
-        findViewById(R.id.btnHiddenApps).setOnClickListener(v -> chooseHiddenApps());
-
-        bindStyleSpinner();
+        applyInsets();
+        settings = new SettingsScreen(this);
+        settings.build(findViewById(R.id.container));
+        // 打开设置页就重测一次：上次可能是用户还没点「允许」超时了，别让状态一直卡在未连接
+        if (PadPrefs.injectMode(this) != PadPrefs.INJECT_A11Y) RootShell.clearCache();
         guideOnFirstLaunch();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从「另存为」回来就恢复触控板；对话框开着时的 resume 不算回来
+        if (!savingLog) PadAccessibilityService.suspendPad(this, false);
+        settings.refresh();
+    }
+
+    /**
+     * Android 15 起窗口强制边到边，内容会钻到状态栏和导航条下面。
+     * 自己按系统栏高度留出上下边距，第一张卡片和最后一行才不会被挡住。
+     */
+    private void applyInsets() {
+        View scroll = findViewById(R.id.scroll);
+        if (scroll == null) return;
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        scroll.requestApplyInsets();
+    }
+
+    void openAccessibilitySettings() {
+        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
 
     /** 首次打开引导：总开关默认开，但没给无障碍权限时先讲清为什么要给。 */
     private void guideOnFirstLaunch() {
         if (PadPrefs.guided(this)) {
-            if (!PadAccessibilityService.serviceEnabled(this)) refresh();
+            if (!PadAccessibilityService.serviceEnabled(this)) settings.refresh();
             return;
         }
         PadPrefs.setGuided(this, true);
@@ -133,20 +78,19 @@ public class MainActivity extends Activity {
     }
 
     /** 明确告诉用户缺什么权限、去哪里开，并给出直达入口。 */
-    private void promptEnableAccessibility() {
+    void promptEnableAccessibility() {
         new AlertDialog.Builder(this)
                 .setTitle("还需要开启无障碍权限")
                 .setMessage("虚拟触控板要在其它应用之上绘制摇杆、并把单击注入到其它 App，"
                         + "必须借助系统无障碍服务。\n\n"
                         + "点「去开启」→ 在列表里找到「虚拟触控板」→ 打开开关，再回到这里即可。")
-                .setPositiveButton("去开启", (d, w) ->
-                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setPositiveButton("去开启", (d, w) -> openAccessibilitySettings())
                 .setNegativeButton("稍后", null)
                 .show();
     }
 
-    /** 运行日志：先展示最近一段，再整份分享出去，方便贴到 GitHub Issues。 */
-    private void showLog() {
+    /** 运行日志：先展示最近一段，需要反馈时整份导出成文件（系统「另存为」，自己选目录）。 */
+    void showLog() {
         final String all = Logs.read(this);
         if (all.isEmpty()) {
             Toast.makeText(this, "暂无日志，先用一会儿再来看", Toast.LENGTH_SHORT).show();
@@ -155,12 +99,12 @@ public class MainActivity extends Activity {
         String[] lines = all.split("\n");
         StringBuilder tail = new StringBuilder();
         int from = Math.max(0, lines.length - 300);
-        if (from > 0) tail.append("（只显示最近 300 行，分享时包含全部 ").append(lines.length).append(" 行）\n");
+        if (from > 0) tail.append("（只显示最近 300 行，导出时包含全部 ").append(lines.length).append(" 行）\n");
         for (int i = from; i < lines.length; i++) tail.append(lines[i]).append('\n');
         new AlertDialog.Builder(this)
                 .setTitle("运行日志")
                 .setMessage(tail.toString())
-                .setPositiveButton("分享", (d, w) -> shareLog(all))
+                .setPositiveButton("导出文件", (d, w) -> startSaveLog())
                 .setNeutralButton("清空", (d, w) -> {
                     Logs.clear(this);
                     Toast.makeText(this, "日志已清空", Toast.LENGTH_SHORT).show();
@@ -169,17 +113,47 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void shareLog(String text) {
-        Intent i = new Intent(Intent.ACTION_SEND);
+    /** 走系统「另存为」：用户自己选目录和文件名，导出的就是完整文件，反馈时直接当附件上传。 */
+    private void startSaveLog() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("text/plain");
-        i.putExtra(Intent.EXTRA_SUBJECT, "虚拟触控板运行日志（" + Build.MODEL + "）");
-        i.putExtra(Intent.EXTRA_TEXT, "机型：" + Build.MODEL + " / Android " + Build.VERSION.RELEASE
-                + " / " + getString(R.string.app_name) + "\n\n" + text);
+        i.putExtra(Intent.EXTRA_TITLE,
+                "vtp-log-" + new SimpleDateFormat("MMdd-HHmm", Locale.US).format(new Date()) + ".txt");
         try {
-            startActivity(Intent.createChooser(i, "分享日志"));
+            // 触控板画在屏幕右下角，会压住「另存为」对话框的「保存」按钮，导出期间先收起来
+            savingLog = true;
+            PadAccessibilityService.suspendPad(this, true);
+            startActivityForResult(i, REQ_SAVE_LOG);
         } catch (Exception e) {
-            Toast.makeText(this, "没有可用的分享应用", Toast.LENGTH_SHORT).show();
+            savingLog = false;
+            PadAccessibilityService.suspendPad(this, false);
+            Toast.makeText(this, "系统里没有文件选择器，无法导出", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SAVE_LOG) return;
+        savingLog = false;
+        PadAccessibilityService.suspendPad(this, false);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        final String body = "机型：" + Build.MODEL + " / Android " + Build.VERSION.RELEASE
+                + " / " + getString(R.string.app_name) + " v" + versionName() + "\n\n" + Logs.read(this);
+        new Thread(() -> {
+            boolean ok;
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                ok = os != null;
+                if (os != null) os.write(body.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                ok = false;
+            }
+            final boolean done = ok;
+            runOnUiThread(() -> Toast.makeText(this, done ? "日志已保存" : "保存失败，换个目录再试",
+                    Toast.LENGTH_SHORT).show());
+        }, "log-export").start();
     }
 
     /**
@@ -239,7 +213,7 @@ public class MainActivity extends Activity {
      * 勾选「在这些应用里不显示摇杆」。游戏、全屏视频没有统一的全屏信号，
      * 用用户名单是最可靠的判据；这几个应用里进入即隐藏，退出即恢复。
      */
-    private void chooseHiddenApps() {
+    void chooseHiddenApps() {
         if (!ensureAppListAccess()) return;
         java.util.List<android.content.pm.ApplicationInfo> launchable = new java.util.ArrayList<>();
         android.content.pm.PackageManager pm = getPackageManager();
@@ -268,6 +242,7 @@ public class MainActivity extends Activity {
                     }
                     PadPrefs.setHiddenApps(this, sel);
                     PadAccessibilityService.applyEnabled(this);
+                    settings.refresh();
                     Toast.makeText(this, sel.isEmpty() ? "已清空隐藏名单"
                             : "已在 " + sel.size() + " 个应用里隐藏摇杆", Toast.LENGTH_SHORT).show();
                 })
@@ -276,7 +251,7 @@ public class MainActivity extends Activity {
     }
 
     /** 查 GitHub 上有没有比当前版本更新的 Release，结果用对话框给结论。 */
-    private void checkUpdate() {
+    void checkUpdate() {
         Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
         UpdateChecker.check((rel, error) -> {
             if (error != null) {
@@ -316,7 +291,7 @@ public class MainActivity extends Activity {
         return s.length() > 600 ? s.substring(0, 600) + "…" : s;
     }
 
-    private void openUrl(String url) {
+    void openUrl(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
@@ -325,7 +300,7 @@ public class MainActivity extends Activity {
     }
 
     /** 从安装包读，不依赖 BuildConfig：AGP 8 默认不再生成它。 */
-    private String versionName() {
+    String versionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
@@ -333,29 +308,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 外观风格下拉框：0 磨砂玻璃 / 1 拟物内凹 / 2 摇杆帽，选完立即重建窗口。 */
-    private void bindStyleSpinner() {
-        Spinner sp = findViewById(R.id.spStyle);
-        String[] items = {"磨砂玻璃", "拟物内凹", "摇杆帽"};
-        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_dropdown_item, items);
-        sp.setAdapter(ad);
-        sp.setSelection(PadPrefs.style(this));
-        sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
-                if (PadPrefs.style(MainActivity.this) == pos) return;
-                PadPrefs.setStyle(MainActivity.this, pos);
-                PadAccessibilityService.applyEnabled(MainActivity.this);
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
-        });
-    }
-
     /**
      * 让本应用从最近任务列表里消失。Activity 本身没有运行时开关，只能对本任务调用
      * ActivityManager.AppTask.setExcludeFromRecents；它只影响任务列表的展示，不会杀掉无障碍服务。
      */
-    private void applyExcludeFromRecents() {
+    void applyExcludeFromRecents() {
         boolean exclude = PadPrefs.excludeRecents(this);
         try {
             android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
@@ -374,7 +331,7 @@ public class MainActivity extends Activity {
      * 各家 ROM 的自启动页组件名不公开且逐年变化，靠猜组件名跳过去经常落空。
      * 直接进系统「应用信息」页，让用户在同一页里把省电策略改成「无限制」、顺手允许自启动。
      */
-    private void openAppInfoSettings() {
+    void openAppInfoSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + getPackageName())));
@@ -389,60 +346,11 @@ public class MainActivity extends Activity {
                 Toast.LENGTH_LONG).show();
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        refresh();
-    }
-
-    private void refresh() {
-        boolean svc = PadAccessibilityService.serviceEnabled(this);
-        String s;
-        if (!svc) {
-            s = "状态：无障碍服务未开启，请先完成第 1 步";
-        } else if (!PadPrefs.enabled(this)) {
-            s = "状态：已就绪，但控制中心开关处于关闭";
-        } else if (PadPrefs.unfoldedOnly(this) && !isScreenLarge()) {
-            s = "状态：已就绪（当前为折叠态，展开大屏后自动出现）";
-        } else {
-            s = "状态：已就绪，虚拟触控板已显示在屏幕右下角";
-        }
-        tvStatus.setText(s);
-    }
-
     /** 与 PadAccessibilityService 的展开态判据保持一致：短边 >= 600dp。 */
-    private boolean isScreenLarge() {
+    boolean isScreenLarge() {
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
         float density = getResources().getDisplayMetrics().density;
         return Math.min(w, h) / density >= 600f;
-    }
-
-    private interface Setter { void set(int progress); }
-
-    private interface Commit { void run(); }
-
-    /**
-     * 一根滑杆 + 一个数值标签。滑杆位置是 0 起的偏移，标签显示的是 min + 位置，
-     * 再由 fmt 换成「×2.02 / 140 dp / 70%」这种给人看的样子。
-     */
-    private void bindSeek(int id, int valueId, int min, int max, int progressZeroBased,
-                          Setter setter, Commit commit, IntFunction<String> fmt) {
-        SeekBar sb = findViewById(id);
-        TextView tv = findViewById(valueId);
-        sb.setMax(max - min);
-        sb.setProgress(Math.max(0, Math.min(progressZeroBased, max - min)));
-        tv.setText(fmt.apply(min + sb.getProgress()));
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                tv.setText(fmt.apply(min + p));
-                if (fromUser) setter.set(p);
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) {
-                // 拖动过程中只存值，松手才重建窗口，避免连续重建闪烁
-                if (commit != null) commit.run();
-            }
-        });
     }
 }

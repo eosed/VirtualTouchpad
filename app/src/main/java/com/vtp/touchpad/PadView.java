@@ -10,6 +10,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -20,7 +21,7 @@ import android.view.animation.DecelerateInterpolator;
  * 手指按在哪边它就朝哪边倾，松手回弹到中心；边缘完全羽化，不放任何图标。
  * 三种材质风格可切换（PadPrefs.style）：0 磨砂玻璃、1 拟物内凹、2 摇杆帽。
  * 交互：
- *   中心区按住不动 420ms 后松手 → 长按；
+ *   中心区按住不动 420ms → 立刻注入按下并保持（长按菜单在按住期间出现），按住拖动即拖拽，松手才抬起；
  *   外圈按住不动 3 秒（振动一下提示）→ 进入挪板模式，之后拖动即移动触控板位置；
  *   外圈落指后立刻移动 → 仍按普通规则处理，算移动光标；
  *   短促轻点（≤300ms、位移 ≤24dp）→ 单击，落在外圈也算；
@@ -35,10 +36,18 @@ class PadView extends View {
 
         void onClick();
 
-        void onLongPress();
+        /** 按住不动到点：立刻注入按下并保持（长按菜单在按住期间就出现）。 */
+        void onPressStart();
+
+        /** 按住多久算按下，ms。有直连注入通道时可以短一些，拖东西不用等半秒。 */
+        long pressDelayMs();
+
+        /** 按住后松手：抬起注入的按下。 */
+        void onPressEnd();
 
         /** 单指快速甩动：axis 0 横向 / 1 纵向，sign -1 与手指方向相反侧 / +1 同向。 */
-        void onFlick(int axis, int sign);
+        void onFlick(int axis, int sign, float dist, long durMs);
+
 
         /** 3 秒长按外圈确认，即将开始挪板（振动已在此发出）。 */
         void onPadDragStart();
@@ -54,6 +63,9 @@ class PadView extends View {
 
         /** 闲置超过设定时长：应收起到贴边状态。 */
         void onIdle();
+
+        /** 光标此刻是否在系统导航区：是则按下立即进入导航手势，不等长按。 */
+        boolean inNavZone();
     }
 
     static final int STYLE_GLASS = 0;
@@ -74,13 +86,18 @@ class PadView extends View {
     private static final float KNOB_RATIO = 0.62f;
     /** 内圆最大偏移占外圆半径的比例。 */
     private static final float KNOB_TRAVEL = 0.30f;
+    /** 帽子死区：落指后手指移动不到这个距离，帽子不动。 */
+    private static final float KNOB_DEAD_DP = 5f;
     /**
-     * 甩动翻页的判定门槛：松手瞬间速度 ≥ 900dp/s 且本次位移 ≥ 40dp 才算 flick。
-     * 正常推光标一般只有 200~400dp/s，两者区分得很开。
+     * 横向甩动翻页的门槛：松手瞬间横向速度 ≥ 450dp/s、本次位移 ≥ 24dp，且横向明显压过纵向。
+     * 只认横向——纵向滑动手指直接在屏幕上做就行，混进来只会把推光标误判成翻页。
      * ponytail: 阈值写死成常量，真机手感不合再调；不做设置项。
      */
-    private static final float FLICK_VEL_DP = 900f;
-    private static final float FLICK_MIN_DISP_DP = 40f;
+    private static final float FLICK_VEL_DP = 450f;
+    private static final float FLICK_MIN_DISP_DP = 24f;
+    /** 横向速度要比纵向大这么多倍才算「横向甩动」，防止斜着推光标时误翻页。 */
+    private static final float FLICK_AXIS_RATIO = 1.6f;
+    /** 推光标后停住多久算「上滑停顿」，交给服务端判断是否注入最近任务。 */
 
     /** 当前外观的全部材质层，按叠加顺序排列；换风格时整体重建。 */
     private final java.util.List<Layer> layers = new java.util.ArrayList<>();
@@ -92,6 +109,9 @@ class PadView extends View {
     private int alphaPercent;
     private int style;
     private float radius;
+    /** 一次手势内「手指事件时间 → 处理时刻」的间隔统计，抬手时写一行日志。 */
+    private int lagN;
+    private long lagSum, lagMax;
     /** 内盘相对中心的偏移（摇杆倾摆）。 */
     private float knobDx, knobDy;
     /** 回弹起点，供复用的动画读取。 */
@@ -108,13 +128,19 @@ class PadView extends View {
     private float maxDisp;
     private long downTime;
     private boolean moved, draggingPad, holdArmed;
+    /** 这次手势从按下起的累计位移（原样，不乘倍率）：甩动时把手势的距离和速度交给服务端。 */
+    private float sumX, sumY;
     /** 本次手势落过第二根手指 → 不算甩动（多指是挪板/误触）。 */
     private boolean multiFinger;
+    /** 外圈拖动内容中：内圈移光标、外圈滑内容，一根拇指就能两边跑。 */
     private VelocityTracker vt;
     /** 外圈落指，正等待 3 秒长按转挪板。 */
     private boolean edgeHoldPending;
+    /** 落指就在导航区：这次手势直接当导航手势，按下即跟手，不等长按。 */
+    private boolean navTouch;
     /** 收起成贴边小点时禁止挪板：此时点一下只该唤醒，不该拖着走。 */
     private boolean lockDrag;
+    /** 本次手势已经报过一次「停顿」，不再重复。 */
 
     PadView(Context c, int alphaPercent, int style) {
         super(c);
@@ -357,18 +383,26 @@ class PadView extends View {
 
     // ---------------------------------------------------------------- 倾摆
 
-    /** 把内盘往手指所在方向倾摆，最多偏到 KNOB_TRAVEL。 */
+    /**
+     * 内盘按「相对落指点的偏移」倾摆，不再跟着手指的绝对位置走：
+     * 手指刚放上去不动时帽子留在中间，越过死区后才朝移动方向偏，最多偏到 KNOB_TRAVEL。
+     */
     private void leanTo(float x, float y) {
-        float cx = getWidth() / 2f, cy = getHeight() / 2f;
         float max = Math.min(getWidth(), getHeight()) / 2f * KNOB_TRAVEL;
-        float dx = x - cx, dy = y - cy;
+        float dead = KNOB_DEAD_DP * density;
+        float dx = x - downX, dy = y - downY;
         float d = (float) Math.hypot(dx, dy);
-        if (d > max && d > 0) {
-            dx = dx / d * max;
-            dy = dy / d * max;
+        if (d <= dead || max <= dead) {
+            if (knobDx != 0f || knobDy != 0f) {
+                knobDx = 0f;
+                knobDy = 0f;
+                invalidate();
+            }
+            return;
         }
-        knobDx = dx;
-        knobDy = dy;
+        float k = Math.min(1f, (d - dead) / (max - dead));
+        knobDx = dx / d * max * k;
+        knobDy = dy / d * max * k;
         invalidate();
     }
 
@@ -392,9 +426,11 @@ class PadView extends View {
         spring.start();
     }
 
-    /** 到点只进入「按住态」，原地松手才在松手时注入长按；期间移出 slop 就取消。 */
+    /** 到点立刻注入按下并保持；之后移动即拖拽，松手才抬起。 */
     private final Runnable holdRunnable = () -> {
-        if (!moved && !draggingPad) holdArmed = true;
+        if (moved || draggingPad) return;
+        holdArmed = true;
+        if (listener != null) listener.onPressStart();
     };
 
     /** 外圈按住到 3 秒：振动一下告知可以挪板，之后拖动即移动触控板。 */
@@ -439,30 +475,45 @@ class PadView extends View {
                 downRawX = e.getRawX();
                 downRawY = e.getRawY();
                 downTime = e.getEventTime();
+                sumX = 0f;
+                sumY = 0f;
+                lagN = 0;
+                lagSum = 0;
+                lagMax = 0;
                 maxDisp = 0f;
                 moved = false;
                 draggingPad = false;
                 holdArmed = false;
                 boolean onEdge = !lockDrag && onEdgeRing(e.getX(), e.getY());
                 edgeHoldPending = onEdge;
-                if (onEdge) {
+                // 导航区按下即进入手势态：系统手势是按下就跟手的，等长按那 420ms 手感差得最明显
+                navTouch = !onEdge && listener != null && listener.inNavZone();
+                if (navTouch) {
+                    holdArmed = true;
+                    listener.onPressStart();
+                } else if (onEdge) {
                     // 外圈：按住 3 秒 + 振动才进入挪板，短按仍算一次单击
                     handler.postDelayed(edgeHoldRunnable, EDGE_HOLD_MS);
                 } else {
-                    leanTo(e.getX(), e.getY());
-                    handler.postDelayed(holdRunnable, LONG_PRESS_MS);
+                    // 落指不动时帽子保持居中，避免手指刚放上去就跳
+                    handler.postDelayed(holdRunnable, listener == null ? LONG_PRESS_MS : listener.pressDelayMs());
                 }
                 return true;
             }
 
             case MotionEvent.ACTION_POINTER_DOWN:
-                // 第二根手指落下 → 同样进入挪板，但也要多按一会儿，避免误触
+                // 多指落下只用来打断按住态：必须抬起注入的按下，否则指针会一直按着
                 multiFinger = true;
                 handler.removeCallbacks(holdRunnable);
                 return true;
 
             case MotionEvent.ACTION_MOVE: {
-                if (holdArmed) return true;      // 长按已成立，忽略系统送来的微小 MOVE
+                // 手指事件到本帧处理的间隔：8~20ms 正常（触摸本身就是按帧批量送的），
+                // 一直 40ms 以上说明主线程在掉帧，跟手性就是被这个吃掉的。
+                long lag = SystemClock.uptimeMillis() - e.getEventTime();
+                lagN++;
+                lagSum += lag;
+                if (lag > lagMax) lagMax = lag;
                 if (draggingPad) {
                     // 挪板时帽子归中，否则帽子会一直贴着落指的那一侧
                     if (knobDx != 0f || knobDy != 0f) {
@@ -480,40 +531,49 @@ class PadView extends View {
                 float dx = x - lastX, dy = y - lastY;
                 lastX = x;
                 lastY = y;
+                sumX += dx;
+                sumY += dy;
                 maxDisp = Math.max(maxDisp, (float) Math.hypot(x - downX, y - downY));
+                if (holdArmed) {
+                    // 按住态：光标照常跟手，注入的按下由服务端续着走 → 拖拽
+                    if (listener != null) listener.onMove(dx, dy);
+                    return true;
+                }
                 if (edgeHoldPending) {
-                    // 外圈还没到 3 秒就移动 → 不挪板，按普通滑动推光标
+                    // 外圈只留「按住 3 秒挪板」：手指一动就取消，按普通移动处理。
+                    // 整块触控面只有一个行为——手指在哪光标就在哪，不分内圈外圈。
                     if (maxDisp > slop) {
                         edgeHoldPending = false;
                         handler.removeCallbacks(edgeHoldRunnable);
-                        moved = true;
-                        lastX = x;
-                        lastY = y;
+                    } else {
                         return true;
                     }
-                    return true;
                 }
                 leanTo(x, y);
-                if (maxDisp > slop) {
-                    if (!moved) {
-                        moved = true;
-                        handler.removeCallbacks(holdRunnable);
-                        // 越过阈值的第一帧只对齐基准，不推光标，避免落指瞬间跳一下
-                        lastX = x;
-                        lastY = y;
-                        return true;
-                    }
-                    if (listener != null) listener.onMove(dx, dy);
+                if (maxDisp > slop && !moved) {
+                    // 越过阈值只用于判定「这次不是轻点」，不再挡住光标：以前第一帧只对齐基准，
+                    // 于是手指已经走了一个 slop，光标还在原地——落指那一下最明显
+                    moved = true;
+                    handler.removeCallbacks(holdRunnable);
                 }
+                if (listener != null) listener.onMove(dx, dy);
                 return true;
             }
 
             case MotionEvent.ACTION_POINTER_UP:
-                holdArmed = false;
+                // 多指打断按住态：必须抬起注入的按下，否则指针会一直按着
+                if (holdArmed) {
+                    holdArmed = false;
+                    if (listener != null) listener.onPressEnd();
+                }
                 return true;
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
+                if (lagN > 0) {
+                    Logs.w(getContext(), "pad", "touch lag avg=" + (lagSum / lagN)
+                            + " max=" + lagMax + " n=" + lagN);
+                }
                 handler.removeCallbacks(holdRunnable);
                 handler.removeCallbacks(edgeHoldRunnable);
                 float vx = 0f, vy = 0f;
@@ -529,19 +589,23 @@ class PadView extends View {
                 draggingPad = false;
                 holdArmed = false;
                 edgeHoldPending = false;
+                navTouch = false;
                 springBack();
-                if (canceled) return true;
+                if (canceled) {
+                    if (wasArmed && listener != null) listener.onPressEnd();
+                    return true;
+                }
                 if (wasDragging) {
                     if (listener != null) listener.onPadDragEnd();
                 } else if (wasArmed) {
-                    if (listener != null) listener.onLongPress();
+                    if (listener != null) listener.onPressEnd();
                 } else if (wasEdgePending) {
                     // 外圈短按：不挪板、也不长按，算一次普通单击
                     if (maxDisp <= tapSlop && e.getEventTime() - downTime <= TAP_MAX_MS) {
                         if (listener != null) listener.onClick();
                     }
                 } else if (moved) {
-                    flickIfAny(vx, vy);
+                    flickIfAny(vx, vy, e.getEventTime() - downTime);
                 } else if (!moved && maxDisp <= tapSlop
                         && e.getEventTime() - downTime <= TAP_MAX_MS) {
                     if (listener != null) listener.onClick();
@@ -552,13 +616,13 @@ class PadView extends View {
         return super.onTouchEvent(e);
     }
 
-    /** 位移与速度同时达标才算甩动；否则这次手势只当作移动光标。 */
-    private void flickIfAny(float vx, float vy) {
+    /** 位移与横向速度同时达标才算横向甩动；否则这次手势只当作移动光标。 */
+    private void flickIfAny(float vx, float vy, long durMs) {
         if (multiFinger || maxDisp < FLICK_MIN_DISP_DP * density) return;
-        if ((float) Math.hypot(vx, vy) / density < FLICK_VEL_DP) return;
-        int axis = Math.abs(vx) >= Math.abs(vy) ? 0 : 1;
-        int sign = (axis == 0 ? vx : vy) > 0f ? 1 : -1;
-        if (listener != null) listener.onFlick(axis, sign);
+        if (Math.abs(vx) < Math.abs(vy) * FLICK_AXIS_RATIO) return;
+        if (Math.abs(vx) / density < FLICK_VEL_DP) return;
+        // 把这段甩动的真实距离和时长带过去：手势距离/速度跟着手指走，才是「跟着我这一下」
+        if (listener != null) listener.onFlick(0, vx > 0f ? 1 : -1, Math.abs(sumX), durMs);
     }
 
     /** 闲置到「收边等待时长」就收起贴边；关掉自动收边时干脆不排这个计时。 */

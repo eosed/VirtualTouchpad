@@ -8,6 +8,11 @@
 -keep class com.vtp.touchpad.ToggleActivity { *; }
 -keep class com.vtp.touchpad.ToggleReceiver { *; }
 
+# 注入助手由 su/app_process 以类名启动，入口是 main()，R8 看不到调用方
+-keep class com.vtp.touchpad.InjectorMain { public static void main(java.lang.String[]); }
+-keep class com.vtp.touchpad.InjectorService { *; }
+-keep class com.vtp.touchpad.IInjector { *; }
+
 # TileService 与无障碍服务由系统以类名反射加载，名字不能被混淆
 -keepnames class com.vtp.touchpad.*
 
